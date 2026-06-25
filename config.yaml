@@ -1,0 +1,16 @@
+database:
+  path: data/trace_viewer.sqlite
+scan:
+  page_limit: 50
+  max_projects: 2
+  max_sessions_per_project: 5
+  max_observations_per_session: 500
+  max_raw_bytes_per_session: 10485760
+parser:
+  version: v0
+  error_markers:
+    - Traceback
+    - Error:
+    - Exception
+    - command not found
+    - Permission denied
