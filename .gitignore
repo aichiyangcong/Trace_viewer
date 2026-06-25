@@ -1,0 +1,12 @@
+APIkey.md
+config.yaml
+data/*.sqlite
+data/*.sqlite-*
+.env
+__pycache__/
+.pytest_cache/
+node_modules/
+dist/
+!frontend/dist/
+!frontend/dist/**
+.DS_Store
