@@ -1,237 +1,305 @@
 <template>
-  <main class="app-shell">
-    <section class="hero">
-      <div>
-        <p class="eyebrow">本地 Langfuse 轨迹工作台</p>
-        <h1>Trace Viewer</h1>
-        <p>本地扫描多项目 Langfuse，按项目查看会话，进入详情页分析结构化步骤与人工标注。</p>
+  <div class="app">
+    <!-- Top Navbar -->
+    <header class="navbar">
+      <div class="navbar-brand">
+        <svg class="brand-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+          <circle cx="9" cy="9" r="8" fill="#143c35"/>
+          <circle cx="9" cy="9" r="4" fill="#fff9ee"/>
+        </svg>
+        <span class="brand-name">Trace Viewer</span>
       </div>
-      <div class="hero-actions">
-        <button class="primary" :disabled="!!busy" @click="scanRecent7d">
-          {{ busy === 'scan-7d' ? '正在启动扫描...' : '扫描最近 7 天' }}
+      <div class="navbar-center">
+        <span v-if="toast" class="toast-inline">{{ toast }}</span>
+        <span v-if="error" class="error-inline-nav">{{ error }}</span>
+      </div>
+      <div class="navbar-actions">
+        <button class="btn-nav" :disabled="!!busy" @click="scanRecent7d">
+          {{ busy === 'scan-7d' ? '扫描中…' : '扫描最近 7 天' }}
         </button>
-        <button class="secondary" :disabled="!!busy" @click="scanAllProjects">
-          {{ busy === 'scan-all' ? '正在启动扫描...' : '扫描全部启用项目' }}
+        <button class="btn-nav" :disabled="!!busy" @click="scanAllProjects">
+          {{ busy === 'scan-all' ? '扫描中…' : '扫描全部项目' }}
         </button>
-        <button class="secondary" :disabled="!!busy" @click="reloadKeys">重新读取 APIkey.md</button>
+        <button class="btn-nav-ghost" :disabled="!!busy" @click="reloadKeys">重新读取 APIkey</button>
       </div>
-    </section>
+    </header>
 
-    <p v-if="error" class="error-text">{{ error }}</p>
-    <p v-if="toast" class="toast">{{ toast }}</p>
+    <!-- 3-column layout -->
+    <div class="main-layout">
 
-    <section v-if="scanJobs.length" class="panel jobs-panel">
-      <div class="panel-title">
-        <h2>扫描任务</h2>
-        <button class="ghost" :disabled="busy === 'jobs'" @click="loadScanJobs">刷新任务</button>
-      </div>
-      <div class="job-row" v-for="job in scanJobs" :key="job.id">
-        <span class="label" :class="job.status">{{ statusText(job.status) }}</span>
-        <strong>{{ scanTypeText(job.scan_type) }}</strong>
-        <span>导入 {{ job.imported_sessions }} 个 / 失败 {{ job.failed_sessions }} 个</span>
-        <span>{{ job.started_at || job.created_at }}</span>
-      </div>
-    </section>
+      <!-- Col 1: Side nav -->
+      <nav class="side-nav">
+        <button class="nav-item" :class="{ active: navSection === 'sessions' }" @click="navSection = 'sessions'">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="1" y="2" width="14" height="3" rx="1.5" fill="currentColor" opacity=".7"/><rect x="1" y="7" width="14" height="3" rx="1.5" fill="currentColor"/><rect x="1" y="12" width="9" height="2" rx="1" fill="currentColor" opacity=".5"/></svg>
+          <span>Session<br>查看</span>
+        </button>
+        <button class="nav-item" :class="{ active: navSection === 'experiments' }" @click="navSection = 'experiments'">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M6 2v5L2.5 13h11L10 7V2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M5.5 2h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          <span>实验</span>
+        </button>
+        <button class="nav-item" :class="{ active: navSection === 'datasets' }" @click="navSection = 'datasets'">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><ellipse cx="8" cy="5" rx="5" ry="2" stroke="currentColor" stroke-width="1.4"/><path d="M3 5v3c0 1.1 2.24 2 5 2s5-.9 5-2V5" stroke="currentColor" stroke-width="1.4"/><path d="M3 8v3c0 1.1 2.24 2 5 2s5-.9 5-2V8" stroke="currentColor" stroke-width="1.4"/></svg>
+          <span>数据集</span>
+        </button>
+      </nav>
 
-    <section v-if="view === 'list'" class="list-layout">
-      <aside class="panel project-sidebar">
-        <div class="panel-title">
-          <h2>项目</h2>
-          <button class="ghost" :disabled="!!busy" @click="loadProjects">刷新</button>
+      <!-- Col 2: Project panel -->
+      <aside class="project-panel" v-if="navSection === 'sessions'">
+        <div class="project-panel-header">
+          <span class="project-count">{{ projects.length }} 个项目</span>
+          <button class="btn-icon-sm" :disabled="!!busy" @click="loadProjects" title="刷新项目">
+            <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M11.5 6.5A5 5 0 1 1 6.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><polyline points="9,1 11.5,1 11.5,3.5" fill="currentColor"/></svg>
+          </button>
         </div>
-        <button
-          v-for="project in projects"
-          :key="project.id"
-          class="project-card"
-          :class="{ active: selectedProjectId === project.id }"
-          @click="selectProject(project.id)"
-        >
-          <strong>{{ project.name }}</strong>
-          <span>{{ project.enabled ? '已启用' : '已停用' }}</span>
-          <small>最近扫描：{{ project.last_scan_at || '暂无' }}</small>
-        </button>
+        <div class="project-list">
+          <button
+            v-for="project in projects"
+            :key="project.id"
+            class="project-item"
+            :class="{ active: selectedProjectId === project.id }"
+            @click="selectProject(project.id)"
+          >
+            <span class="project-name">{{ project.name }}</span>
+            <span class="project-status" :class="project.enabled ? 'on' : 'off'">
+              {{ project.enabled ? '启用' : '停用' }}
+            </span>
+          </button>
+        </div>
+
+        <!-- Scan jobs mini panel -->
+        <div v-if="scanJobs.length" class="jobs-mini">
+          <div class="jobs-mini-header">
+            <span>扫描任务</span>
+            <button class="btn-text" @click="loadScanJobs">刷新</button>
+          </div>
+          <div v-for="job in scanJobs.slice(0, 3)" :key="job.id" class="job-mini-row">
+            <span class="job-status-dot" :class="job.status"></span>
+            <span class="job-label">{{ scanTypeText(job.scan_type) }}</span>
+            <span class="job-stat">+{{ job.imported_sessions }}</span>
+          </div>
+        </div>
       </aside>
 
-      <section class="panel session-list-panel">
-        <div class="panel-title">
-          <div>
-            <h2>{{ selectedProjectName || '会话列表' }}</h2>
-            <p class="meta">默认展示第一个项目；点击左侧项目切换会话列表。</p>
-          </div>
-          <div class="panel-actions">
-            <button class="secondary" :disabled="!!busy || !selectedProjectId" @click="scanSelectedProject">扫描当前项目</button>
-            <button class="ghost" :disabled="!!busy" @click="loadSessions">刷新会话</button>
-          </div>
-        </div>
+      <!-- Col 3: Content area -->
+      <main class="content-area">
 
-        <div class="stats-grid compact">
-          <article class="stat-card"><span>项目数</span><strong>{{ projects.length }}</strong></article>
-          <article class="stat-card"><span>当前项目会话</span><strong>{{ total }}</strong></article>
-          <article class="stat-card"><span>本页会话</span><strong>{{ sessions.length }}</strong></article>
-          <article class="stat-card danger"><span>失败步骤</span><strong>{{ sessions.reduce((sum, item) => sum + Number(item.error_steps || 0), 0) }}</strong></article>
-        </div>
+        <!-- ── SESSION VIEW ── -->
+        <template v-if="navSection === 'sessions'">
 
-        <div class="filters">
-          <select v-model="filters.label" @change="resetAndLoad">
-            <option value="">全部标注</option>
-            <option value="pass">通过</option>
-            <option value="fail">失败</option>
-            <option value="pending">待定</option>
-          </select>
-          <select v-model="filters.status" @change="resetAndLoad">
-            <option value="">全部状态</option>
-            <option value="success">成功</option>
-            <option value="error">错误</option>
-            <option value="unknown">未知</option>
-            <option value="completed">已完成</option>
-          </select>
-          <input v-model.trim="filters.keyword" placeholder="搜索问题、输出或会话 ID" @keyup.enter="resetAndLoad" />
-          <button class="secondary" @click="resetAndLoad">应用筛选</button>
-        </div>
-
-        <div class="session-table-head">
-          <span>会话</span><span>标注</span><span>步骤</span><span>时间</span>
-        </div>
-        <button
-          v-for="session in sessions"
-          :key="session.id"
-          class="session-row"
-          @click="openDetail(session.id)"
-        >
-          <span>
-            <strong>{{ shortText(session.user_query || session.langfuse_session_id, 120) }}</strong>
-            <em>{{ shortText(session.final_output || '暂无最终输出摘要', 180) }}</em>
-          </span>
-          <span class="label" :class="session.label || 'none'">
-            {{ labelText(session.label) }}
-            <small v-if="session.annotation_stale">可能过期</small>
-          </span>
-          <span>{{ session.total_steps }} 步 / {{ session.error_steps }} 错误</span>
-          <span>{{ session.session_started_at || session.imported_at }}</span>
-        </button>
-
-        <div class="pagination">
-          <button class="secondary" :disabled="page <= 1" @click="changePage(page - 1)">上一页</button>
-          <span>第 {{ page }} 页 · 共 {{ total }} 条</span>
-          <button class="secondary" :disabled="page * size >= total" @click="changePage(page + 1)">下一页</button>
-        </div>
-      </section>
-    </section>
-
-    <section v-else class="detail-page">
-      <button class="back-button" @click="backToList">← 返回会话列表</button>
-      <section class="panel detail-panel">
-        <div class="panel-title">
-          <div>
-            <h2>会话详情</h2>
-            <p class="meta">这里只展示结构化摘要，不展示完整原始内容。</p>
-          </div>
-          <div class="panel-actions">
-            <button class="secondary" :disabled="!!busy" @click="reparseSelected">重新解析</button>
-            <button class="ghost" :disabled="!!busy" @click="cleanupOldData">清理 30 天前数据</button>
-          </div>
-        </div>
-
-        <p v-if="!selected" class="meta">正在加载会话详情...</p>
-        <template v-else>
-          <div class="detail-summary">
-            <div class="summary-card">
-              <p class="eyebrow">会话问题</p>
-              <h3>{{ shortText(selected.user_query || selected.langfuse_session_id, 220) }}</h3>
-              <p>{{ shortText(selected.final_output || '暂无最终输出摘要', 500) }}</p>
-              <p class="meta">项目：{{ selected.project_name }} · 解析器：{{ selected.parser_version }} · Token：{{ selected.total_tokens }}</p>
-            </div>
-
-            <form class="annotation" @submit.prevent="saveSelectedAnnotation">
-              <label>标注结果
-                <select v-model="annotation.label">
-                  <option value="pending">待定</option>
-                  <option value="pass">通过</option>
-                  <option value="fail">失败</option>
-                </select>
-              </label>
-              <label>标签
-                <input v-model="annotation.tagsText" placeholder="逗号分隔，如 权限,DSL" />
-              </label>
-              <label>标注人
-                <input v-model="annotation.annotator_name" placeholder="local" />
-              </label>
-              <label>备注
-                <textarea v-model="annotation.note" rows="3" placeholder="记录失败原因或复盘结论" />
-              </label>
-              <p v-if="annotationIsStale" class="warning">底层解析版本已变化，当前标注可能已过期。</p>
-              <button class="primary" :disabled="!!busy">保存标注</button>
-            </form>
-          </div>
-
-          <div v-if="history.length" class="history-strip">
-            <span v-for="item in history" :key="item.id">{{ labelText(item.to_label) }} · {{ item.annotator_name }} · {{ item.created_at }}</span>
-          </div>
-
-          <div class="tabs">
-            <button :class="{ active: detailTab === 'steps' }" @click="detailTab = 'steps'">执行步骤</button>
-            <button :class="{ active: detailTab === 'io' }" @click="detailTab = 'io'">输入输出</button>
-            <button :class="{ active: detailTab === 'analysis' }" @click="detailTab = 'analysis'">分析报告</button>
-          </div>
-
-          <section v-if="detailTab === 'steps'" class="steps-section">
-            <div class="section-title">
-              <h3>执行步骤</h3>
-              <p class="meta">按解析后的步骤展示工具、状态、耗时、Token 与输入/输出摘要。</p>
-            </div>
-            <article v-for="step in stepTree" :key="step.id" class="step" :class="step.status" :style="{ marginLeft: `${step.depth * 18}px` }">
-              <div class="step-head">
-                <strong>#{{ step.step_index }} {{ step.tool_name || '未知步骤' }}</strong>
-                <span>{{ categoryText(step.category) }} · {{ statusText(step.status) }} · {{ step.duration_ms || 0 }}ms · {{ step.total_tokens }} token</span>
+          <!-- LIST view -->
+          <div v-if="view === 'list'" class="session-list-view">
+            <div class="content-header">
+              <div class="content-title-row">
+                <h2 class="content-title">{{ selectedProjectName || 'Session 列表' }}</h2>
+                <span v-if="total > 0" class="session-total-badge">共 {{ total }} 次会话</span>
               </div>
-              <p v-if="step.input_summary"><b>输入摘要：</b>{{ shortText(step.input_summary, 420) }}</p>
-              <p v-if="step.output_summary"><b>输出摘要：</b>{{ shortText(step.output_summary, 520) }}</p>
-              <p v-if="step.error_message" class="error-inline"><b>错误信息：</b>{{ shortText(step.error_message, 420) }}</p>
-            </article>
-          </section>
-
-          <section v-else-if="detailTab === 'io'" class="io-section">
-            <div class="section-title">
-              <h3>输入输出</h3>
-              <p class="meta">展示清洗后的 trace / observation 输入输出，只保留可读的关键 JSON 字段。</p>
-            </div>
-            <article v-for="item in traceIo" :key="item.id" class="io-card" :class="item.status">
-              <div class="step-head">
-                <strong>{{ item.name || '未命名节点' }}</strong>
-                <span>{{ item.type }} · {{ statusText(item.status) }}</span>
+              <div class="content-header-actions">
+                <button class="btn-sm-secondary" :disabled="!!busy || !selectedProjectId" @click="scanSelectedProject">
+                  扫描当前项目
+                </button>
+                <button class="btn-sm-ghost" :disabled="!!busy" @click="loadSessions">刷新</button>
               </div>
-              <div class="json-grid">
-                <div>
-                  <h4>输入 JSON</h4>
-                  <pre>{{ formatJson(item.input_json) }}</pre>
+            </div>
+
+            <!-- Search bar -->
+            <div class="search-row">
+              <div class="search-box">
+                <svg class="search-icon" width="14" height="14" viewBox="0 0 14 14" fill="none"><circle cx="6" cy="6" r="4.5" stroke="currentColor" stroke-width="1.4"/><line x1="9.5" y1="9.5" x2="13" y2="13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                <input
+                  v-model.trim="filters.keyword"
+                  placeholder="搜索 TraceID / Session ID"
+                  @keyup.enter="resetAndLoad"
+                  class="search-input"
+                />
+              </div>
+              <select v-model="filters.label" @change="resetAndLoad" class="filter-select">
+                <option value="">全部标注</option>
+                <option value="pass">通过</option>
+                <option value="fail">失败</option>
+                <option value="pending">待定</option>
+              </select>
+              <select v-model="filters.status" @change="resetAndLoad" class="filter-select">
+                <option value="">全部状态</option>
+                <option value="success">成功</option>
+                <option value="error">错误</option>
+                <option value="completed">已完成</option>
+              </select>
+              <button class="btn-sm-primary" @click="resetAndLoad">筛选</button>
+            </div>
+
+            <!-- Table -->
+            <div class="table-wrap">
+              <table class="session-table">
+                <thead>
+                  <tr>
+                    <th class="col-num">#</th>
+                    <th class="col-id">Session ID</th>
+                    <th class="col-date">Created At</th>
+                    <th class="col-traces">Traces</th>
+                    <th class="col-usage">Usage</th>
+                    <th class="col-conv">Conv-cy</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="(session, idx) in sessions"
+                    :key="session.id"
+                    class="table-row"
+                    @click="openDetail(session.id)"
+                  >
+                    <td class="col-num td-muted">{{ (page - 1) * size + idx + 1 }}</td>
+                    <td class="col-id">
+                      <div class="id-cell">
+                        <span class="session-id-text">{{ shortText(session.langfuse_session_id || session.id, 32) }}</span>
+                        <span v-if="session.user_query" class="session-query-text">{{ shortText(session.user_query, 72) }}</span>
+                      </div>
+                    </td>
+                    <td class="col-date td-mono">{{ formatDate(session.session_started_at || session.imported_at) }}</td>
+                    <td class="col-traces">
+                      <span class="traces-cell">
+                        {{ session.total_steps }}
+                        <span v-if="session.error_steps > 0" class="err-count">/ {{ session.error_steps }} 错</span>
+                      </span>
+                    </td>
+                    <td class="col-usage td-muted">{{ session.total_tokens ? session.total_tokens.toLocaleString() : '—' }}</td>
+                    <td class="col-conv">
+                      <span class="label-pill" :class="session.label || 'none'">{{ labelText(session.label) }}</span>
+                    </td>
+                  </tr>
+                  <tr v-if="!sessions.length && !busy">
+                    <td colspan="6" class="empty-row">暂无会话数据，请先扫描项目</td>
+                  </tr>
+                  <tr v-if="busy === 'detail'">
+                    <td colspan="6" class="empty-row">加载中…</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="pagination">
+              <button class="btn-pag" :disabled="page <= 1" @click="changePage(page - 1)">‹ 上一页</button>
+              <span class="pag-info">第 {{ page }} 页 · 共 {{ total }} 条</span>
+              <button class="btn-pag" :disabled="page * size >= total" @click="changePage(page + 1)">下一页 ›</button>
+            </div>
+          </div>
+
+          <!-- DETAIL view -->
+          <div v-else class="detail-view">
+            <button class="btn-back" @click="backToList">← 返回</button>
+
+            <div class="detail-card" v-if="selected">
+              <div class="detail-top">
+                <div class="detail-summary">
+                  <p class="detail-eyebrow">会话问题</p>
+                  <h3 class="detail-query">{{ shortText(selected.user_query || selected.langfuse_session_id, 260) }}</h3>
+                  <p class="detail-output">{{ shortText(selected.final_output || '暂无最终输出摘要', 500) }}</p>
+                  <p class="detail-meta">{{ selected.project_name }} · 解析器 {{ selected.parser_version }} · {{ selected.total_tokens }} tokens</p>
                 </div>
-                <div>
-                  <h4>输出 JSON</h4>
-                  <pre>{{ formatJson(item.output_json) }}</pre>
-                </div>
-              </div>
-              <p v-if="item.error_message" class="error-inline"><b>错误信息：</b>{{ item.error_message }}</p>
-            </article>
-            <p v-if="!traceIo.length" class="meta">暂无输入输出记录，可点击“重新解析”从本地原始数据重建。</p>
-          </section>
 
-          <section v-else class="analysis-section">
-            <div class="section-title report-title">
-              <div>
-                <h3>分析报告</h3>
-                <p class="meta">当前先使用本地模板报告；后续可接入 LLM 基于标准分析输入生成更完整报告。</p>
+                <form class="annotation-form" @submit.prevent="saveSelectedAnnotation">
+                  <label class="form-label">标注结果
+                    <select v-model="annotation.label" class="form-select">
+                      <option value="pending">待定</option>
+                      <option value="pass">通过</option>
+                      <option value="fail">失败</option>
+                    </select>
+                  </label>
+                  <label class="form-label">标签
+                    <input v-model="annotation.tagsText" placeholder="逗号分隔" class="form-input" />
+                  </label>
+                  <label class="form-label">标注人
+                    <input v-model="annotation.annotator_name" placeholder="local" class="form-input" />
+                  </label>
+                  <label class="form-label">备注
+                    <textarea v-model="annotation.note" rows="3" class="form-input" placeholder="记录失败原因或复盘结论" />
+                  </label>
+                  <p v-if="annotationIsStale" class="stale-warning">⚠ 底层解析版本已变化，当前标注可能已过期。</p>
+                  <button class="btn-primary" :disabled="!!busy">保存标注</button>
+                </form>
               </div>
-              <button class="primary" :disabled="!!busy" @click="generateSelectedAnalysis">
-                {{ analysis ? '重新生成报告' : '生成分析报告' }}
-              </button>
+
+              <div v-if="history.length" class="history-strip">
+                <span v-for="item in history" :key="item.id" class="history-chip">
+                  {{ labelText(item.to_label) }} · {{ item.annotator_name }} · {{ formatDate(item.created_at) }}
+                </span>
+              </div>
+
+              <div class="detail-actions-row">
+                <button class="btn-sm-secondary" :disabled="!!busy" @click="reparseSelected">重新解析</button>
+                <button class="btn-sm-ghost" :disabled="!!busy" @click="cleanupOldData">清理 30 天前数据</button>
+              </div>
+
+              <div class="tabs">
+                <button :class="{ active: detailTab === 'steps' }" @click="detailTab = 'steps'">执行步骤</button>
+                <button :class="{ active: detailTab === 'io' }" @click="detailTab = 'io'">输入输出</button>
+                <button :class="{ active: detailTab === 'analysis' }" @click="detailTab = 'analysis'">分析报告</button>
+              </div>
+
+              <section v-if="detailTab === 'steps'" class="steps-section">
+                <article v-for="step in stepTree" :key="step.id" class="step-card" :class="step.status" :style="{ marginLeft: `${step.depth * 18}px` }">
+                  <div class="step-head">
+                    <strong>#{{ step.step_index }} {{ step.tool_name || '未知步骤' }}</strong>
+                    <span>{{ categoryText(step.category) }} · {{ statusText(step.status) }} · {{ step.duration_ms || 0 }}ms · {{ step.total_tokens }} tokens</span>
+                  </div>
+                  <p v-if="step.input_summary"><b>输入：</b>{{ shortText(step.input_summary, 420) }}</p>
+                  <p v-if="step.output_summary"><b>输出：</b>{{ shortText(step.output_summary, 520) }}</p>
+                  <p v-if="step.error_message" class="step-error"><b>错误：</b>{{ shortText(step.error_message, 420) }}</p>
+                </article>
+                <p v-if="!stepTree.length" class="empty-section">暂无步骤数据</p>
+              </section>
+
+              <section v-else-if="detailTab === 'io'" class="io-section">
+                <article v-for="item in traceIo" :key="item.id" class="io-card" :class="item.status">
+                  <div class="step-head">
+                    <strong>{{ item.name || '未命名节点' }}</strong>
+                    <span>{{ item.type }} · {{ statusText(item.status) }}</span>
+                  </div>
+                  <div class="json-grid">
+                    <div><h4>输入 JSON</h4><pre>{{ formatJson(item.input_json) }}</pre></div>
+                    <div><h4>输出 JSON</h4><pre>{{ formatJson(item.output_json) }}</pre></div>
+                  </div>
+                  <p v-if="item.error_message" class="step-error"><b>错误：</b>{{ item.error_message }}</p>
+                </article>
+                <p v-if="!traceIo.length" class="empty-section">暂无输入输出记录，可点击"重新解析"从本地原始数据重建。</p>
+              </section>
+
+              <section v-else class="analysis-section">
+                <div class="analysis-header">
+                  <div>
+                    <h3>分析报告</h3>
+                    <p class="detail-meta">当前使用本地模板报告；后续可接入 LLM 生成完整报告。</p>
+                  </div>
+                  <button class="btn-primary" :disabled="!!busy" @click="generateSelectedAnalysis">
+                    {{ analysis ? '重新生成' : '生成分析报告' }}
+                  </button>
+                </div>
+                <article v-if="analysis" class="markdown-report" v-html="renderMarkdown(analysis.markdown_report)"></article>
+                <p v-else class="empty-section">还没有分析报告。</p>
+              </section>
             </div>
-            <article v-if="analysis" class="markdown-report" v-html="renderMarkdown(analysis.markdown_report)"></article>
-            <p v-else class="meta">还没有分析报告。</p>
-          </section>
+
+            <p v-else class="empty-section">正在加载…</p>
+          </div>
+
         </template>
-      </section>
-    </section>
-  </main>
+
+        <!-- ── EXPERIMENTS placeholder ── -->
+        <div v-else-if="navSection === 'experiments'" class="placeholder-page">
+          <svg width="48" height="48" viewBox="0 0 48 48" fill="none"><path d="M18 6v15L8 39h32L30 21V6" stroke="#aab8b4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 6h16" stroke="#aab8b4" stroke-width="2.5" stroke-linecap="round"/></svg>
+          <h3>实验</h3>
+          <p>功能即将推出</p>
+        </div>
+
+        <!-- ── DATASETS placeholder ── -->
+        <div v-else-if="navSection === 'datasets'" class="placeholder-page">
+          <svg width="48" height="48" viewBox="0 0 48 48" fill="none"><ellipse cx="24" cy="14" rx="15" ry="6" stroke="#aab8b4" stroke-width="2.5"/><path d="M9 14v8c0 3.3 6.7 6 15 6s15-2.7 15-6v-8" stroke="#aab8b4" stroke-width="2.5"/><path d="M9 22v8c0 3.3 6.7 6 15 6s15-2.7 15-6v-8" stroke="#aab8b4" stroke-width="2.5"/></svg>
+          <h3>数据集</h3>
+          <p>功能即将推出</p>
+        </div>
+
+      </main>
+    </div>
+  </div>
 </template>
 
 <script setup>
@@ -255,6 +323,7 @@ import {
   saveAnnotation,
 } from './api.js'
 
+const navSection = ref('sessions')
 const projects = ref([])
 const sessions = ref([])
 const scanJobs = ref([])
@@ -275,7 +344,7 @@ const filters = reactive({ label: '', status: '', keyword: '' })
 const annotation = reactive({ label: 'pending', tagsText: '', note: '', annotator_name: 'local' })
 let jobPollTimer = 0
 
-const selectedProjectName = computed(() => projects.value.find((project) => project.id === selectedProjectId.value)?.name || '')
+const selectedProjectName = computed(() => projects.value.find(p => p.id === selectedProjectId.value)?.name || '')
 
 const annotationIsStale = computed(() => {
   const saved = selected.value?.annotation
@@ -285,25 +354,29 @@ const annotationIsStale = computed(() => {
 const stepTree = computed(() => {
   const steps = selected.value?.steps || []
   const byParent = new Map()
-  steps.forEach((step) => {
-    const parent = step.parent_step_id || 0
+  steps.forEach(s => {
+    const parent = s.parent_step_id || 0
     if (!byParent.has(parent)) byParent.set(parent, [])
-    byParent.get(parent).push(step)
+    byParent.get(parent).push(s)
   })
   const walk = (parent, depth, out) => {
-    ;(byParent.get(parent) || []).forEach((step) => {
-      out.push({ ...step, depth })
-      walk(step.id, depth + 1, out)
-    })
+    ;(byParent.get(parent) || []).forEach(s => { out.push({ ...s, depth }); walk(s.id, depth + 1, out) })
     return out
   }
   const nested = walk(0, 0, [])
-  return nested.length ? nested : steps.map((step) => ({ ...step, depth: 0 }))
+  return nested.length ? nested : steps.map(s => ({ ...s, depth: 0 }))
 })
 
 function shortText(value, max = 160) {
   const text = String(value || '')
-  return text.length > max ? `${text.slice(0, max)}...` : text
+  return text.length > max ? `${text.slice(0, max)}…` : text
+}
+
+function formatDate(value) {
+  if (!value) return '—'
+  const d = new Date(value)
+  if (isNaN(d)) return value
+  return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
 
 function labelText(label) {
@@ -315,7 +388,7 @@ function statusText(status) {
 }
 
 function scanTypeText(type) {
-  return { 'manual-all': '手动扫描全部', 'manual-project': '手动扫描项目', 'manual-once': '手动扫描样本', manual: '手动扫描' }[type] || type || '扫描任务'
+  return { 'manual-all': '扫全部', 'manual-project': '扫项目', 'manual-once': '扫样本', 'manual-7d': '扫7天' }[type] || type || '扫描'
 }
 
 function categoryText(category) {
@@ -324,54 +397,31 @@ function categoryText(category) {
 
 function formatJson(value) {
   if (value === null || value === undefined || value === '') return '无'
-  if (typeof value === 'string') {
-    try {
-      return JSON.stringify(JSON.parse(value), null, 2)
-    } catch {
-      return value
-    }
-  }
+  if (typeof value === 'string') { try { return JSON.stringify(JSON.parse(value), null, 2) } catch { return value } }
   return JSON.stringify(value, null, 2)
 }
 
 function renderMarkdown(markdown) {
   return String(markdown || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/^# (.*)$/gm, '<h1>$1</h1>')
-    .replace(/^## (.*)$/gm, '<h2>$1</h2>')
-    .replace(/^### (.*)$/gm, '<h3>$1</h3>')
-    .replace(/^[-*] (.*)$/gm, '<li>$1</li>')
-    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\n/g, '<br />')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/^# (.*)$/gm, '<h1>$1</h1>').replace(/^## (.*)$/gm, '<h2>$1</h2>').replace(/^### (.*)$/gm, '<h3>$1</h3>')
+    .replace(/^[-*] (.*)$/gm, '<li>$1</li>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br />')
 }
 
-function setToast(message) {
-  toast.value = message
-  window.setTimeout(() => {
-    if (toast.value === message) toast.value = ''
-  }, 4500)
+function setToast(msg) {
+  toast.value = msg
+  window.setTimeout(() => { if (toast.value === msg) toast.value = '' }, 4000)
 }
 
 async function withBusy(name, action) {
-  busy.value = name
-  error.value = ''
-  try {
-    return await action()
-  } catch (err) {
-    error.value = err.message
-  } finally {
-    busy.value = null
-  }
+  busy.value = name; error.value = ''
+  try { return await action() } catch (err) { error.value = err.message } finally { busy.value = null }
 }
 
 async function loadProjects() {
   const data = await listProjects()
   projects.value = data.items || []
-  if (!selectedProjectId.value && projects.value.length) {
-    selectedProjectId.value = projects.value[0].id
-  }
+  if (!selectedProjectId.value && projects.value.length) selectedProjectId.value = projects.value[0].id
 }
 
 async function loadScanJobs() {
@@ -382,11 +432,8 @@ async function loadScanJobs() {
 async function loadSessions() {
   const data = await listSessions({
     project_id: selectedProjectId.value,
-    label: filters.label,
-    status: filters.status,
-    keyword: filters.keyword,
-    page: page.value,
-    size: size.value,
+    label: filters.label, status: filters.status, keyword: filters.keyword,
+    page: page.value, size: size.value,
   })
   sessions.value = data.items || []
   total.value = data.total || 0
@@ -397,26 +444,18 @@ async function reloadKeys() {
     const data = await reloadProjects()
     projects.value = data.items || []
     if (!selectedProjectId.value && projects.value.length) selectedProjectId.value = projects.value[0].id
-    setToast(`已从 APIkey.md 读取 ${data.loaded_projects} 个项目`)
+    setToast(`已读取 ${data.loaded_projects} 个项目`)
     await loadSessions()
   })
 }
 
 async function selectProject(projectId) {
-  selectedProjectId.value = projectId
-  page.value = 1
+  selectedProjectId.value = projectId; page.value = 1
   await loadSessions()
 }
 
-async function resetAndLoad() {
-  page.value = 1
-  await loadSessions()
-}
-
-async function changePage(nextPage) {
-  page.value = nextPage
-  await loadSessions()
-}
+async function resetAndLoad() { page.value = 1; await loadSessions() }
+async function changePage(n) { page.value = n; await loadSessions() }
 
 function pollJob(jobId) {
   window.clearInterval(jobPollTimer)
@@ -429,19 +468,15 @@ function pollJob(jobId) {
         setToast(`扫描${statusText(job.status)}：导入 ${job.imported_sessions} 个，失败 ${job.failed_sessions} 个`)
         await Promise.all([loadProjects(), loadSessions()])
       }
-    } catch (err) {
-      window.clearInterval(jobPollTimer)
-      error.value = err.message
-    }
+    } catch (err) { window.clearInterval(jobPollTimer); error.value = err.message }
   }, 1200)
 }
 
 async function scanRecent7d() {
   await withBusy('scan-7d', async () => {
     const result = await runScan7d()
-    setToast(`最近 7 天扫描任务已启动：${result.job_id}`)
-    await loadScanJobs()
-    pollJob(result.job_id)
+    setToast(`7天扫描已启动：${result.job_id}`)
+    await loadScanJobs(); pollJob(result.job_id)
   })
 }
 
@@ -449,8 +484,7 @@ async function scanAllProjects() {
   await withBusy('scan-all', async () => {
     const result = await runScanAll()
     setToast(`扫描任务已启动：${result.job_id}`)
-    await loadScanJobs()
-    pollJob(result.job_id)
+    await loadScanJobs(); pollJob(result.job_id)
   })
 }
 
@@ -458,9 +492,8 @@ async function scanSelectedProject() {
   if (!selectedProjectId.value) return
   await withBusy('scan-project', async () => {
     const result = await runProjectScan(selectedProjectId.value)
-    setToast(`当前项目扫描已启动：${result.job_id}`)
-    await loadScanJobs()
-    pollJob(result.job_id)
+    setToast(`项目扫描已启动：${result.job_id}`)
+    await loadScanJobs(); pollJob(result.job_id)
   })
 }
 
@@ -477,29 +510,22 @@ async function openDetail(sessionId) {
     history.value = historyData.items || []
     const traceIoData = await getTraceIo(sessionId)
     traceIo.value = traceIoData.items || []
-    try {
-      analysis.value = await getAnalysis(sessionId)
-    } catch {
-      analysis.value = null
-    }
+    try { analysis.value = await getAnalysis(sessionId) } catch { analysis.value = null }
   })
 }
 
-function backToList() {
-  view.value = 'list'
-}
+function backToList() { view.value = 'list' }
 
 async function saveSelectedAnnotation() {
   if (!selected.value) return
   await withBusy('annotation', async () => {
     await saveAnnotation(selected.value.id, {
       label: annotation.label,
-      tags: annotation.tagsText.split(',').map((item) => item.trim()).filter(Boolean),
+      tags: annotation.tagsText.split(',').map(t => t.trim()).filter(Boolean),
       note: annotation.note,
       annotator_name: annotation.annotator_name || 'local',
     })
-    await openDetail(selected.value.id)
-    await loadSessions()
+    await openDetail(selected.value.id); await loadSessions()
     setToast('标注已保存')
   })
 }
@@ -508,26 +534,22 @@ async function generateSelectedAnalysis() {
   if (!selected.value) return
   await withBusy('analysis', async () => {
     analysis.value = await generateAnalysis(selected.value.id)
-    detailTab.value = 'analysis'
-    setToast('分析报告已生成')
+    detailTab.value = 'analysis'; setToast('分析报告已生成')
   })
 }
 
 async function reparseSelected() {
   if (!selected.value) return
   await withBusy('reparse', async () => {
-    await reparseSession(selected.value.id)
-    await openDetail(selected.value.id)
-    await loadSessions()
-    setToast('已使用本地原始数据重新解析')
+    await reparseSession(selected.value.id); await openDetail(selected.value.id); await loadSessions()
+    setToast('已重新解析')
   })
 }
 
 async function cleanupOldData() {
   await withBusy('cleanup', async () => {
     const result = await cleanupData({ retention_days: 30, vacuum_after_cleanup: false })
-    await loadSessions()
-    setToast(`已清理 ${result.deleted_sessions} 个过期会话`)
+    await loadSessions(); setToast(`已清理 ${result.deleted_sessions} 个过期会话`)
   })
 }
 
