@@ -213,6 +213,69 @@ def create_app(
             raise HTTPException(status_code=404, detail="raw not found")
         return payload
 
+    @app.get("/api/sessions/{session_id}/conversation")
+    def session_conversation(session_id: str) -> dict[str, Any]:
+        if not repo.get_session_detail(session_id):
+            raise HTTPException(status_code=404, detail="session not found")
+        items = repo.list_trace_io(session_id)
+        if not items:
+            repo.replace_trace_io(session_id, normalize_trace_io(repo.list_raw_records(session_id)), parser_version="v2")
+            items = repo.list_trace_io(session_id)
+
+        input_messages: list[dict[str, Any]] = []
+        output_messages: list[dict[str, Any]] = []
+        seen_keys: set[str] = set()
+
+        for item in items:
+            input_json = item.get("input_json")
+            output_json = item.get("output_json")
+
+            if isinstance(input_json, list):
+                for msg in input_json:
+                    if not isinstance(msg, dict):
+                        continue
+                    role = str(msg.get("role") or "").lower()
+                    if role not in ("system", "user", "tool"):
+                        continue
+                    content = msg.get("content") or ""
+                    tool_call_id = str(msg.get("tool_call_id") or "")
+                    key = f"{role}:{tool_call_id}:{str(content)[:300]}"
+                    if key in seen_keys:
+                        continue
+                    seen_keys.add(key)
+                    input_messages.append({
+                        "role": role,
+                        "content": content,
+                        "tool_call_id": tool_call_id or None,
+                        "name": msg.get("name"),
+                    })
+
+            if output_json is not None:
+                out: dict[str, Any] = {
+                    "tool_calls": [],
+                    "reasoning_content": None,
+                    "content": "",
+                    "observation_id": item.get("observation_id"),
+                    "step_name": item.get("name"),
+                }
+                if isinstance(output_json, dict):
+                    out["content"] = output_json.get("content") or ""
+                    raw_tool_calls = output_json.get("tool_calls") or []
+                    if isinstance(raw_tool_calls, list):
+                        for tc in raw_tool_calls:
+                            if isinstance(tc, dict):
+                                out["tool_calls"].append({
+                                    "name": tc.get("name"),
+                                    "args": tc.get("args") or {},
+                                    "id": tc.get("id"),
+                                })
+                    additional_kwargs = output_json.get("additional_kwargs") or {}
+                    out["reasoning_content"] = additional_kwargs.get("reasoning_content")
+                if out["tool_calls"] or out["reasoning_content"] or out["content"]:
+                    output_messages.append(out)
+
+        return {"input_messages": input_messages, "output_messages": output_messages}
+
     @app.get("/api/sessions/{session_id}/trace-io")
     def session_trace_io(session_id: str) -> dict[str, Any]:
         if not repo.get_session_detail(session_id):

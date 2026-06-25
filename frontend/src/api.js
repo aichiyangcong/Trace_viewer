@@ -71,6 +71,10 @@ export function getTraceIo(sessionId) {
   return request(`/sessions/${sessionId}/trace-io`)
 }
 
+export function getConversation(sessionId) {
+  return request(`/sessions/${sessionId}/conversation`)
+}
+
 export function saveAnnotation(sessionId, payload) {
   return request(`/sessions/${sessionId}/annotation`, { method: 'PUT', body: payload })
 }

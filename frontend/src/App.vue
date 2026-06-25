@@ -185,97 +185,145 @@
 
           <!-- DETAIL view -->
           <div v-else class="detail-view">
-            <button class="btn-back" @click="backToList">← 返回</button>
-
-            <div class="detail-card" v-if="selected">
-              <div class="detail-top">
-                <div class="detail-summary">
-                  <p class="detail-eyebrow">会话问题</p>
-                  <h3 class="detail-query">{{ shortText(selected.user_query || selected.langfuse_session_id, 260) }}</h3>
-                  <p class="detail-output">{{ shortText(selected.final_output || '暂无最终输出摘要', 500) }}</p>
-                  <p class="detail-meta">{{ selected.project_name }} · 解析器 {{ selected.parser_version }} · {{ selected.total_tokens }} tokens</p>
-                </div>
-
-                <form class="annotation-form" @submit.prevent="saveSelectedAnnotation">
-                  <label class="form-label">标注结果
-                    <select v-model="annotation.label" class="form-select">
-                      <option value="pending">待定</option>
-                      <option value="pass">通过</option>
-                      <option value="fail">失败</option>
-                    </select>
-                  </label>
-                  <label class="form-label">标签
-                    <input v-model="annotation.tagsText" placeholder="逗号分隔" class="form-input" />
-                  </label>
-                  <label class="form-label">标注人
-                    <input v-model="annotation.annotator_name" placeholder="local" class="form-input" />
-                  </label>
-                  <label class="form-label">备注
-                    <textarea v-model="annotation.note" rows="3" class="form-input" placeholder="记录失败原因或复盘结论" />
-                  </label>
-                  <p v-if="annotationIsStale" class="stale-warning">⚠ 底层解析版本已变化，当前标注可能已过期。</p>
-                  <button class="btn-primary" :disabled="!!busy">保存标注</button>
-                </form>
-              </div>
-
-              <div v-if="history.length" class="history-strip">
-                <span v-for="item in history" :key="item.id" class="history-chip">
-                  {{ labelText(item.to_label) }} · {{ item.annotator_name }} · {{ formatDate(item.created_at) }}
-                </span>
-              </div>
-
-              <div class="detail-actions-row">
+            <div class="detail-nav-row">
+              <button class="btn-back" @click="backToList">← 返回</button>
+              <div class="detail-header-actions">
                 <button class="btn-sm-secondary" :disabled="!!busy" @click="reparseSelected">重新解析</button>
-                <button class="btn-sm-ghost" :disabled="!!busy" @click="cleanupOldData">清理 30 天前数据</button>
+                <button class="btn-sm-ghost" :disabled="!!busy" @click="cleanupOldData">清理旧数据</button>
+              </div>
+            </div>
+
+            <div v-if="selected" class="detail-page">
+              <div class="detail-title-block">
+                <h2 class="detail-page-title">
+                  Session 详情
+                  <span class="detail-convcy">(Conv-cy: {{ shortText(selected.langfuse_session_id, 48) }})</span>
+                </h2>
+                <p class="detail-meta-row">
+                  <span>{{ selected.project_name }}</span>
+                  <span class="meta-sep">·</span>
+                  <span>解析器 {{ selected.parser_version }}</span>
+                  <span class="meta-sep">·</span>
+                  <span>{{ selected.total_tokens ? selected.total_tokens.toLocaleString() : 0 }} tokens</span>
+                  <span class="meta-sep">·</span>
+                  <span class="status-dot-text" :class="selected.status">{{ statusText(selected.status) }}</span>
+                </p>
               </div>
 
-              <div class="tabs">
-                <button :class="{ active: detailTab === 'steps' }" @click="detailTab = 'steps'">执行步骤</button>
-                <button :class="{ active: detailTab === 'io' }" @click="detailTab = 'io'">输入输出</button>
-                <button :class="{ active: detailTab === 'analysis' }" @click="detailTab = 'analysis'">分析报告</button>
+              <!-- 4 tabs -->
+              <div class="conv-tabs">
+                <button :class="{ active: detailTab === 'dialogue' }" @click="detailTab = 'dialogue'">Task对话</button>
+                <button :class="{ active: detailTab === 'ai-summary' }" @click="detailTab = 'ai-summary'">AI分析总结</button>
+                <button :class="{ active: detailTab === 'query-dist' }" @click="detailTab = 'query-dist'">Query场景分布</button>
+                <button :class="{ active: detailTab === 'errors' }" @click="detailTab = 'errors'">常见错误分类</button>
               </div>
 
-              <section v-if="detailTab === 'steps'" class="steps-section">
-                <article v-for="step in stepTree" :key="step.id" class="step-card" :class="step.status" :style="{ marginLeft: `${step.depth * 18}px` }">
-                  <div class="step-head">
-                    <strong>#{{ step.step_index }} {{ step.tool_name || '未知步骤' }}</strong>
-                    <span>{{ categoryText(step.category) }} · {{ statusText(step.status) }} · {{ step.duration_ms || 0 }}ms · {{ step.total_tokens }} tokens</span>
+              <!-- Tab 1: Task对话 — 左右分栏 -->
+              <div v-if="detailTab === 'dialogue'" class="conv-split">
+                <!-- Left: input messages -->
+                <div class="conv-panel conv-panel-left">
+                  <div class="conv-panel-header">输入消息</div>
+                  <div class="conv-table-wrap">
+                    <table class="conv-table">
+                      <thead>
+                        <tr>
+                          <th class="col-role">Role</th>
+                          <th>Content</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr
+                          v-for="(msg, idx) in conversation.input_messages"
+                          :key="idx"
+                          class="msg-row"
+                        >
+                          <td class="col-role">
+                            <span class="role-badge" :class="msg.role">{{ msg.role }}</span>
+                          </td>
+                          <td class="col-content">
+                            <div class="msg-content">{{ msg.content }}</div>
+                          </td>
+                        </tr>
+                        <tr v-if="!conversation.input_messages?.length && !busy">
+                          <td colspan="2" class="empty-row">暂无输入消息，请先重新解析</td>
+                        </tr>
+                        <tr v-if="busy === 'detail'">
+                          <td colspan="2" class="empty-row">加载中…</td>
+                        </tr>
+                      </tbody>
+                    </table>
                   </div>
-                  <p v-if="step.input_summary"><b>输入：</b>{{ shortText(step.input_summary, 420) }}</p>
-                  <p v-if="step.output_summary"><b>输出：</b>{{ shortText(step.output_summary, 520) }}</p>
-                  <p v-if="step.error_message" class="step-error"><b>错误：</b>{{ shortText(step.error_message, 420) }}</p>
-                </article>
-                <p v-if="!stepTree.length" class="empty-section">暂无步骤数据</p>
-              </section>
-
-              <section v-else-if="detailTab === 'io'" class="io-section">
-                <article v-for="item in traceIo" :key="item.id" class="io-card" :class="item.status">
-                  <div class="step-head">
-                    <strong>{{ item.name || '未命名节点' }}</strong>
-                    <span>{{ item.type }} · {{ statusText(item.status) }}</span>
-                  </div>
-                  <div class="json-grid">
-                    <div><h4>输入 JSON</h4><pre>{{ formatJson(item.input_json) }}</pre></div>
-                    <div><h4>输出 JSON</h4><pre>{{ formatJson(item.output_json) }}</pre></div>
-                  </div>
-                  <p v-if="item.error_message" class="step-error"><b>错误：</b>{{ item.error_message }}</p>
-                </article>
-                <p v-if="!traceIo.length" class="empty-section">暂无输入输出记录，可点击"重新解析"从本地原始数据重建。</p>
-              </section>
-
-              <section v-else class="analysis-section">
-                <div class="analysis-header">
-                  <div>
-                    <h3>分析报告</h3>
-                    <p class="detail-meta">当前使用本地模板报告；后续可接入 LLM 生成完整报告。</p>
-                  </div>
-                  <button class="btn-primary" :disabled="!!busy" @click="generateSelectedAnalysis">
-                    {{ analysis ? '重新生成' : '生成分析报告' }}
-                  </button>
                 </div>
-                <article v-if="analysis" class="markdown-report" v-html="renderMarkdown(analysis.markdown_report)"></article>
-                <p v-else class="empty-section">还没有分析报告。</p>
-              </section>
+
+                <!-- Right: AI output -->
+                <div class="conv-panel conv-panel-right">
+                  <div class="conv-panel-header">AI 回复</div>
+                  <div class="conv-table-wrap">
+                    <table class="conv-table">
+                      <thead>
+                        <tr>
+                          <th class="col-type">类型</th>
+                          <th class="col-name">名称</th>
+                          <th class="col-desc">描述</th>
+                          <th>内容</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <template v-for="(out, oi) in conversation.output_messages" :key="oi">
+                          <!-- Tool call rows (one row per tool call) -->
+                          <tr
+                            v-for="(tc, ti) in out.tool_calls"
+                            :key="`tc-${oi}-${ti}`"
+                            class="out-row out-tool-call"
+                          >
+                            <td><span class="type-badge tool-call">tool calls</span></td>
+                            <td class="col-name">{{ tc.name || '—' }}</td>
+                            <td class="col-desc">{{ tc.args?.description || '—' }}</td>
+                            <td class="col-content-right">{{ getArgContent(tc.args) }}</td>
+                          </tr>
+                          <!-- Reasoning row -->
+                          <tr
+                            v-if="out.reasoning_content"
+                            :key="`reason-${oi}`"
+                            class="out-row out-reasoning"
+                          >
+                            <td><span class="type-badge reasoning">推理过程</span></td>
+                            <td class="col-name">—</td>
+                            <td colspan="2" class="col-content-right">{{ out.reasoning_content }}</td>
+                          </tr>
+                          <!-- Plain text reply (only when no tool calls) -->
+                          <tr
+                            v-if="out.content && !out.tool_calls?.length"
+                            :key="`text-${oi}`"
+                            class="out-row out-text"
+                          >
+                            <td><span class="type-badge text-reply">文本回复</span></td>
+                            <td class="col-name">—</td>
+                            <td colspan="2" class="col-content-right">{{ out.content }}</td>
+                          </tr>
+                        </template>
+                        <tr v-if="!conversation.output_messages?.length && !busy">
+                          <td colspan="4" class="empty-row">暂无 AI 回复</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Tab 2–4 placeholders -->
+              <div v-else-if="detailTab === 'ai-summary'" class="tab-placeholder">
+                <svg width="40" height="40" viewBox="0 0 40 40" fill="none"><rect x="4" y="8" width="32" height="5" rx="2.5" fill="#aab8b4" opacity=".5"/><rect x="4" y="17" width="32" height="5" rx="2.5" fill="#aab8b4"/><rect x="4" y="26" width="20" height="4" rx="2" fill="#aab8b4" opacity=".4"/></svg>
+                <p>AI分析总结 — 即将推出</p>
+              </div>
+              <div v-else-if="detailTab === 'query-dist'" class="tab-placeholder">
+                <svg width="40" height="40" viewBox="0 0 40 40" fill="none"><circle cx="20" cy="20" r="14" stroke="#aab8b4" stroke-width="2.5"/><path d="M20 6v14l9.9 9.9" stroke="#aab8b4" stroke-width="2.5" stroke-linecap="round"/></svg>
+                <p>Query场景分布 — 即将推出</p>
+              </div>
+              <div v-else-if="detailTab === 'errors'" class="tab-placeholder">
+                <svg width="40" height="40" viewBox="0 0 40 40" fill="none"><path d="M20 6L36 32H4L20 6z" stroke="#aab8b4" stroke-width="2.5" stroke-linejoin="round" fill="none"/><line x1="20" y1="16" x2="20" y2="24" stroke="#aab8b4" stroke-width="2.5" stroke-linecap="round"/><circle cx="20" cy="28" r="1.5" fill="#aab8b4"/></svg>
+                <p>常见错误分类 — 即将推出</p>
+              </div>
             </div>
 
             <p v-else class="empty-section">正在加载…</p>
@@ -309,6 +357,7 @@ import {
   generateAnalysis,
   getAnalysis,
   getAnnotationHistory,
+  getConversation,
   getScanJob,
   getSession,
   getTraceIo,
@@ -331,7 +380,8 @@ const selected = ref(null)
 const history = ref([])
 const traceIo = ref([])
 const analysis = ref(null)
-const detailTab = ref('steps')
+const conversation = ref({ input_messages: [], output_messages: [] })
+const detailTab = ref('dialogue')
 const busy = ref(null)
 const error = ref('')
 const toast = ref('')
@@ -499,6 +549,8 @@ async function scanSelectedProject() {
 
 async function openDetail(sessionId) {
   view.value = 'detail'
+  detailTab.value = 'dialogue'
+  conversation.value = { input_messages: [], output_messages: [] }
   await withBusy('detail', async () => {
     selected.value = await getSession(sessionId)
     const saved = selected.value.annotation || {}
@@ -506,12 +558,26 @@ async function openDetail(sessionId) {
     annotation.tagsText = (saved.tags || []).join(',')
     annotation.note = saved.note || ''
     annotation.annotator_name = saved.annotator_name || 'local'
-    const historyData = await getAnnotationHistory(sessionId)
+    const [historyData, traceIoData, convData] = await Promise.all([
+      getAnnotationHistory(sessionId),
+      getTraceIo(sessionId),
+      getConversation(sessionId).catch(() => ({ input_messages: [], output_messages: [] })),
+    ])
     history.value = historyData.items || []
-    const traceIoData = await getTraceIo(sessionId)
     traceIo.value = traceIoData.items || []
+    conversation.value = convData
     try { analysis.value = await getAnalysis(sessionId) } catch { analysis.value = null }
   })
+}
+
+function getArgContent(args) {
+  if (!args || typeof args !== 'object') return '—'
+  for (const key of ['command', 'path', 'query', 'input', 'code', 'content']) {
+    if (args[key] && typeof args[key] === 'string') return args[key]
+  }
+  const entries = Object.entries(args).filter(([k, v]) => k !== 'description' && v && typeof v === 'string')
+  if (entries.length) return entries[0][1]
+  return JSON.stringify(args)
 }
 
 function backToList() { view.value = 'list' }
