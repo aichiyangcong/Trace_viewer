@@ -3,7 +3,7 @@
     <section class="hero">
       <div>
         <p class="eyebrow">本地 Langfuse 轨迹工作台</p>
-        <h1>轨迹查看器 V1</h1>
+        <h1>Trace Viewer</h1>
         <p>本地扫描多项目 Langfuse，按项目查看会话，进入详情页分析结构化步骤与人工标注。</p>
       </div>
       <div class="hero-actions">
