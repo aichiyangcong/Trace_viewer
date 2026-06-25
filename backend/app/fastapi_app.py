@@ -309,7 +309,13 @@ def create_app(
         def spa(full_path: str):
             index = dist / "index.html"
             if index.exists():
-                return FileResponse(str(index))
+                return FileResponse(
+                    str(index),
+                    headers={
+                        "Cache-Control": "no-store, no-cache, must-revalidate",
+                        "Pragma": "no-cache",
+                    },
+                )
             raise HTTPException(status_code=404, detail="frontend not built")
 
     return app
